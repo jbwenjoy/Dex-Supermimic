@@ -21,6 +21,9 @@ dex_supermimic.egg-info/
 
 .github/
 .venv/
+.uv-python/
+.uv-cache/
+.cache/
 venv/
 .vscode/
 .pytest_cache/

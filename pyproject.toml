@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Dex SuperMimic training and playback for Wuji Hand 1 and Hand 2 cube reorientation and pen tracking."
 readme = "README.md"
 license = {file = "LICENSE"}
-requires-python = ">=3.10,<3.14"
+requires-python = ">=3.12,<3.13"
 dependencies = [
   "tyro>=1.0.1",
   "numpy>=1.24,<2.5",
@@ -22,6 +22,7 @@ dependencies = [
   "mujoco~=3.11.0",
   "mjlab==1.6.0",
   "wuji-description",
+  "triton-windows==3.8.0.post29; sys_platform == 'win32'",
 ]
 
 [project.scripts]
@@ -32,15 +33,17 @@ dex-supermimic-play = "dex_supermimic.rl.dex_supermimic.cli:play"
 environments = [
   "sys_platform == 'darwin' and platform_machine == 'arm64'",
   "sys_platform == 'linux' and platform_machine == 'x86_64'",
+  "sys_platform == 'win32' and platform_machine == 'AMD64'",
 ]
 required-environments = [
   "sys_platform == 'darwin' and platform_machine == 'arm64'",
   "sys_platform == 'linux' and platform_machine == 'x86_64'",
+  "sys_platform == 'win32' and platform_machine == 'AMD64'",
 ]
 
 [[tool.uv.index]]
 name = "pypi"
-url = "https://mirrors.aliyun.com/pypi/simple/"
+url = "https://pypi.org/simple/"
 default = true
 
 [[tool.uv.index]]
@@ -49,9 +52,10 @@ url = "https://pypi.nvidia.com/"
 explicit = true
 
 [tool.uv.sources]
-wuji-description = { path = "packages/wuji-description" }
+wuji-description = { path = "packages/wuji-description", editable = true }
 mjlab = { git = "https://github.com/mujocolab/mjlab.git", tag = "v1.6.0" }
 warp-lang = { index = "nvidia", marker = "sys_platform != 'darwin'" }
+torch = [{ path = ".cache/downloads/torch-2.14.1+cu130-cp312-cp312-win_amd64.whl", marker = "sys_platform == 'win32'" }]
 
 [tool.setuptools]
 package-dir = {"" = "src"}
