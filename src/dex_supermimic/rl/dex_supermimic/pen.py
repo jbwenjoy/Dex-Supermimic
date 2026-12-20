@@ -69,6 +69,11 @@ class PenMDP(DexMDP):
         self.bound = self.motion.cfg.object_position_tanh_scale_m
         self.camera_enabled = env.cfg.observations["policy"].enable_corruption
         self.mask_cfg = env.cfg.actions["joint_pos"]
+        lower, upper = env.action_manager.get_term("joint_pos").target_position_limits
+        if not torch.equal(lower, lower[:1].expand_as(lower)) or not torch.equal(upper, upper[:1].expand_as(upper)):
+            raise ValueError("Imagined pen targets require shared position limits; per-world limits need explicit memory/context")
+        self.target_lower = lower[0].clone()
+        self.target_upper = upper[0].clone()
         self.env = env
         import hashlib
 
@@ -105,6 +110,9 @@ class PenMDP(DexMDP):
             active = active | fire
             target = torch.where((mask > 0) & (memory["age"] > 0), memory["frozen_target"], target)
             memory.update(mask=mask, mask_remaining=remaining, mask_active=active.float())
+        # Match the simulator's absolute joint-hard / actuator-control limit
+        # intersection. The returned EMA residual keeps its original meaning.
+        target = target.clamp(min=self.target_lower, max=self.target_upper)
         memory["frozen_target"] = target
         return residual, target
 

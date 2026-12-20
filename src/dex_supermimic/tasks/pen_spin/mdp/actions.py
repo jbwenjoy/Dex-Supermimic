@@ -46,6 +46,36 @@ class SingleHandResidualEMAAction(BaseAction):
     )
     self._mask_dofs = torch.zeros_like(self._raw_actions, dtype=torch.bool)
 
+    # Resolve controls by transmission, not by assuming actuator/joint order.
+    model = env.sim.mj_model
+    joint_ids = self._entity.indexing.joint_ids[self._target_ids].cpu().tolist()
+    ctrl_ids = self._entity.indexing.ctrl_ids.cpu().tolist()
+    matched = [[aid for aid in ctrl_ids if int(model.actuator_trnid[aid, 0]) == jid] for jid in joint_ids]
+    if any(len(ids) != 1 for ids in matched):
+      raise ValueError("Pen position targets require one joint actuator per controlled joint")
+    self._position_ctrl_ids = torch.tensor([ids[0] for ids in matched], device=self.device)
+    self._position_ctrl_limited = torch.as_tensor(
+      model.actuator_ctrllimited[self._position_ctrl_ids.cpu().numpy()].copy(),
+      device=self.device, dtype=torch.bool,
+    )
+    lower, upper = self.target_position_limits
+    if bool((lower > upper).any()):
+      raise ValueError("Empty joint-hard-limit / actuator-ctrlrange intersection")
+
+  @property
+  def target_position_limits(self):
+    """Absolute target limits in joint radians; unrelated to residual EMA state."""
+    hard = self._entity.data.joint_pos_limits[:, self._target_ids]
+    control = self._env.sim.model.actuator_ctrlrange
+    control = control[self._position_ctrl_ids][None] if control.ndim == 2 else control[:, self._position_ctrl_ids]
+    lower = torch.where(self._position_ctrl_limited, torch.maximum(hard[..., 0], control[..., 0]), hard[..., 0])
+    upper = torch.where(self._position_ctrl_limited, torch.minimum(hard[..., 1], control[..., 1]), hard[..., 1])
+    return lower, upper
+
+  def limit_target(self, target):
+    lower, upper = self.target_position_limits
+    return target.clamp(min=lower, max=upper)
+
   @property
   def processed_action(self):
     return self._processed_actions
@@ -67,7 +97,9 @@ class SingleHandResidualEMAAction(BaseAction):
       # Masked DoFs stay frozen at the previously executed target.
       frozen = (self._mask_active & self._targets_valid).unsqueeze(-1) & self._mask_dofs
       target = torch.where(frozen, self._targets, target)
-    self._targets[:] = target
+    # Keep EMA residuals unchanged; only the absolute executed/frozen target is
+    # limited. Apply after the mask so restored legacy targets are bounded too.
+    self._targets[:] = self.limit_target(target)
     self._targets_valid[:] = True
 
   def _update_action_mask(self):
@@ -112,6 +144,8 @@ class SingleHandResidualEMAAction(BaseAction):
     return max(int(round(dmin + (dmax - dmin) * scale)), dmin)
 
   def apply_actions(self):
+    # Also cover initialization or a caller explicitly replacing _targets.
+    self._targets[:] = self.limit_target(self._targets)
     self._entity.set_joint_position_target(self._targets, joint_ids=self._target_ids)
 
   def reset(self, env_ids=None):
